@@ -10,7 +10,7 @@ import { Pen, fxSign } from "./toon";
 import { LIGHTS, LOOK, LightPreset } from "./lights";
 import { TONE, CHAR, LFB, twoTone, untone } from "./shade";
 import { NOINK } from "./ink";
-import { Pool, Actor, Fx, stage, snapFx, splashFx, creakFx, SIGN_AT, SU_SWING } from "./cast";
+import { Pool, Actor, Fx, Stage, stage, snapFx, splashFx, creakFx, SIGN_AT, SU_SWING } from "./cast";
 import { FPS, D0, SHOTS, PARK, ANCHOR, SNAP, camAt, bridgeState, deckY, dropW, shapeZ, snapEnd, front, BridgeState, V3, smooth, FOREGROUND, ShotDef } from "./story";
 
 // ---------------- assets ----------------
@@ -91,6 +91,11 @@ export class World {
   root = new THREE.Group();
   private pool = new Pool();
   private actors: Actor[] = [];
+  /** debug: character id -> mesh, rebuilt every update; and the placements the story asked for this frame */
+  readonly registry = new Map<string, THREE.Mesh>();
+  lastStage: Stage | null = null;
+  lastFrame = -1;
+  lastShot = 0;
   private fxs: Fx[] = [];
   private swing: Actor;
   private hemi: THREE.HemisphereLight; private sun: THREE.DirectionalLight; private fill: THREE.DirectionalLight;
@@ -409,6 +414,7 @@ export class World {
     // ---- cast + effects ----
     const right = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 0);
     const st = stage(id, t, b, { pos: cam.position, right });
+    this.lastStage = st; this.lastFrame = f; this.lastShot = id; this.registry.clear();
     if (id === 8) {
       snapFx(tau, BOLT, st); splashFx(tau, st);
       if (tau > 33.1 && tau < SNAP) creakFx(t, [[BOLT[0] + 0.3, BOLT[1] + 0.14, BOLT[2] - 0.12], [BOLT[0] - 0.32, BOLT[1] + 0.08, BOLT[2] - 0.12]], st, 0.3);
@@ -428,6 +434,10 @@ export class World {
       const [w, h, k] = p.size ?? [300, 500, 0.5];
       a.r = this.pool.req(p.key, w, h, k, p.draw);
       a.mesh.visible = true;
+      // debug identity: mesh.name is who this is, independent of the pooled index and the drawing key
+      const nid = p.id ?? p.key;
+      a.mesh.name = nid;
+      this.registry.set(nid, a.mesh);
       a.mesh.position.set(p.x, p.y, p.z);
       a.mesh.rotation.set(0, p.yaw ?? Math.atan2(cam.position.x - p.x, cam.position.z - p.z), p.roll ?? 0);
       a.mesh.scale.set(p.mirror ? -sc2 : sc2, sc2, sc2);

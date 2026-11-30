@@ -113,6 +113,8 @@ export class Fx {
 export type Place = {
   key: string; draw: (p: Pen) => void; x: number; y: number; z: number;
   scale?: number; mirror?: boolean; yaw?: number; geo?: "body" | "swing"; roll?: number; size?: [number, number, number];
+  /** stable debug identity (who, not how they are drawn): the pool recycles actors and `key` changes every frame */
+  id?: string;
 };
 export type FxPlace = { key: string; cw: number; ch: number; draw: (p: Pen) => void; x: number; y: number; z: number; w: number; h: number; flat?: boolean; rot?: number; soft?: boolean };
 /** sun = world direction TOWARD the sun (optional: when absent the scene's shadow-casting light is used) */
@@ -194,7 +196,7 @@ const person = (cam: CamInfo, who: Who, x: number, y: number, z: number, view: {
   const f2: FrontOpts = { ...fo, light, seed }, s2: SideOpts = { ...so, light, seed };
   const key = view.side ? `S|${who.okey}|${fkey(s2)}` : `F|${who.okey}|${fkey(f2)}`;
   return {
-    key, x, y, z, scale, mirror, tierKey: `${w}`,
+    id: `${who.okey}#${who.i}`, key, x, y, z, scale, mirror, tierKey: `${w}`,
     draw: (p) => (view.side ? bodySide(p, who.o, s2) : bodyFront(p, who.o, f2)),
     size: [w, h, k],
   };
@@ -411,7 +413,7 @@ const park = (cam: CamInfo, t: number, out: Stage) => {
   const A = (swingAmp(t) * Math.PI) / 180, kick = q(0.35 + 0.55 * vel, 40);
   const expr: Expr = A < 0.35 ? "smile" : A < 0.6 ? "grin" : "laugh";
   const light = light2D(cam, true), lid = lidAt(t, 78);
-  out.places.push({ key: `swing|${kick}|${expr}|${q(light)}|${lid}`, geo: "swing", x: PARK[0], y: PARK[1] + 2.88, z: PARK[2], yaw: Math.PI, roll: th,
+  out.places.push({ id: "swing", key: `swing|${kick}|${expr}|${q(light)}|${lid}`, geo: "swing", x: PARK[0], y: PARK[1] + 2.88, z: PARK[2], yaw: Math.PI, roll: th,
     draw: (p) => swingKid(p, KID, kick, expr, light, lid), size: [490, 1610, 0.7] });
   const push = Math.max(0, ...pushes.map((tp) => 1 - Math.abs(t - tp + 0.05) / 0.32));
   // stand at this push's spot; step back to the next spot between pushes (the arc grows after every push)

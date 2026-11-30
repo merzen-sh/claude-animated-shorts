@@ -11,9 +11,16 @@
 //   node templates/debug/debug-client.mjs <url> --frame 1210 --eval "window.__short.dump().missing"
 //
 // Needs: `playwright` in the project (npm i -D playwright). Chromium must be installed.
-import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
+
+let chromium;
+try { ({ chromium } = createRequire(path.join(process.cwd(), "package.json"))("playwright")); }
+catch {
+  console.error("debug-client: playwright not found. Run: npm i -D playwright && npx playwright install chromium");
+  process.exit(2);
+}
 
 const args = process.argv.slice(2);
 const url = args.find((a) => a.startsWith("http")) ?? "http://localhost:5173";
@@ -26,10 +33,18 @@ const outDir = flag("out", "");
 const expression = flag("eval", "");
 const settleTimeout = Number(flag("timeout", "60000"));
 
-const browser = await chromium.launch({
-  headless: true,
-  args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-});
+const launchArgs = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+let browser;
+try {
+  browser = await chromium.launch({ headless: true, args: launchArgs });
+} catch (err) {
+  // many machines have Chrome but not Playwright's bundled Chromium
+  const system = [process.env.CHROME, "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+    .filter(Boolean).find((p) => fs.existsSync(p));
+  if (!system) throw err;
+  console.log(`[debug-client] bundled chromium unavailable, using ${system}`);
+  browser = await chromium.launch({ headless: true, executablePath: system, args: launchArgs });
+}
 const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
 page.on("console", (m) => { if (m.type() === "error") console.log("[page error]", m.text().slice(0, 300)); });
 page.on("pageerror", (e) => console.log("[page exception]", String(e).slice(0, 300)));

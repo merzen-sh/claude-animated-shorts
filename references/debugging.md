@@ -105,12 +105,27 @@ await page.evaluate((f) => window.__seek(f), frame);
 await page.evaluate((b) => window.__short.settled(b), before);
 ```
 
+### Determinism: the same frame, four ways
+
+Pooled actors and canvas textures can carry state across `update()`. Reach the same frame along different
+paths and the dump must be identical; if it is not, the difference names the leaked object.
+
+```
+node templates/scripts/runtime-inspect.mjs --frame 1210 --determinism --out out/inspect
+```
+
+It seeks `direct`, `backward+60`, `from-start` and `from-mid`, canonicalises each dump (rounded numbers,
+objects sorted by id) and compares hashes. Output is one line per frame, `determinism.json` for the record,
+and exit 1 on a mismatch with the differing object ids. Add `--frames 120,400,1210` for several frames.
+
 ## Layer 3 — Pixels
 
 Keep `bridge-stills.mjs` for look questions and `short_qa.py` for the whole-film gate. Two rules:
 
 - A screenshot is **evidence**, never an oracle: GPU and ANGLE differ per machine, so never gate on
   pixel equality across machines.
+- When `short_qa.py` gets `--layout`, it draws a red border and the rule name on every failing contact-sheet
+  cell, so the structural report and the pixels are read together.
 - Pixel QA is late and expensive. Run it once the structural checks pass, not instead of them.
 
 ## Invariant catalogue (the house rules as checks)
@@ -161,6 +176,20 @@ FAIL insideFrame @ frame 1210
                "objects":[{"id":"einstein#0","visible":true,"screen":{...},"material":"MeshLambertMaterial"}] }
   screenshot: out/inspect/frame_1210.png
 ```
+
+## Find the first bad frame (bisect)
+
+When a frame looks right early and wrong later, do not scan the film by hand. Give the search one good frame
+and one bad frame; it binary-searches the boundary and prints the frames around it.
+
+```
+node templates/scripts/bisect.mjs --good 100 --bad 1210
+node templates/scripts/bisect.mjs --good 100 --bad 1210 --rule insideFrame --object einstein
+```
+
+This assumes the failure is monotone in that interval (that is what "it was fine at f100" means). It refuses
+to run when the good frame already fails, so a wrong premise is caught immediately. `--rule` and `--object`
+narrow the search to one invariant and one object; without them any failure counts.
 
 ## Traps
 

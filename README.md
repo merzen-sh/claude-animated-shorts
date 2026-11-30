@@ -32,6 +32,8 @@ Claude then follows `SKILL.md`: topic and facts, then script, then voice, then t
 - Set `REMOTION_TMP` to a folder on a big drive. Every Remotion bundle copies `public/` (~1.3 GB) into the temp folder. `templates/scripts/config.mjs` reads it (plus `CHROME`, `COMPOSITION`, `SHORT_ROOT`) once per machine.
 - Before a render, sweep the whole film in Node: `node templates/scripts/layout_report.mjs` (needs `src/layout-entry.ts`, copied from `templates/debug/layout-entry.example.ts`) writes `out/layout/layout.md` + `layout.jsonl`. Add `--layout out/layout/layout.jsonl` to `short_qa.py` to cross-check it against the pixels.
 - For a runtime question ("which mesh is that, and where is it?"), `node templates/scripts/runtime-inspect.mjs --frame 1210` bundles the Player page, serves it, dumps the scene and screenshots it (needs `npm i -D playwright`).
+- Add `--determinism` for the same frame by four seek paths; a hash mismatch names the object whose state leaked (`determinism.json`).
+- Find where a problem starts: `node templates/scripts/bisect.mjs --good 100 --bad 1210 --rule insideFrame --object einstein`.
 - Story, characters and voice should always be your own. Use the references for the look, not the content.
 
 ## License

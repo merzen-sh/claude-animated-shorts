@@ -81,6 +81,8 @@ If a separate pre-production package exists, read its `HOUSE-CONTRACT.md`, `03-p
     - **Node, <1 s:** project `stage()` placements through `camAt()` with `templates/debug/oracle.ts` + `invariants.ts` and sweep every frame. Assert inside-frame, caption band vs face, hand vs face, distance to lens. Working example: `templates/debug/example.test.ts`.
     - **Runtime, seconds:** `node templates/debug/debug-client.mjs <url> --frame N` seeks the live Player, dumps ids, world boxes, screen rects and culling (`missing`), and saves a screenshot. Needs `player-entry.tsx` served.
     - **Whole film in one command:** `node templates/scripts/layout_report.mjs` sweeps every frame with `templates/debug/sweep.ts` and writes `out/layout/layout.md` + `layout.jsonl` (entry: `src/layout-entry.ts`, copied from `templates/debug/layout-entry.example.ts`). Then `short_qa.py final.mp4 out/qa shots.json --layout out/layout/layout.jsonl` maps structural failures to seconds and contact sheets.
+    - **When did it start?** `node templates/scripts/bisect.mjs --good <frame> --bad <frame> --rule <rule> --object <id>` binary-searches the boundary and prints the transition.
+    - **Drift between renders?** `runtime-inspect.mjs --determinism --frame N` reaches one frame by four seek paths; a hash mismatch names the object whose state leaked.
     - **Pixels last:** `bridge-stills.mjs` and `short_qa.py`, for colour, ink, shading and loudness only.
     - When a frame is wrong, read `references/debugging.md` and report frame + object id + expected/actual before changing anything.
 11. **Final render.**

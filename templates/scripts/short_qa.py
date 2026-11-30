@@ -70,7 +70,9 @@ for s in shots or [{"id": 0, "a": 0, "b": n}]:
     a, b = s["a"], min(s["b"], n)
     if a >= b: continue
     R.append(f"  shot {s['id']:>2} f{a}-{b - 1}: " + " / ".join(f"{np.median(stats[k][a:b]):.3f}" for k in ("mean", "std", "p2", "p98", "sat")))
-# structural violations found before the render: map each frame to seconds and its contact sheet
+# structural violations found before the render: map each frame to seconds and its contact sheet.
+# They are also drawn on the contact sheets below (red border + rule name).
+layout_bad = {}
 if layout_path:
     if not os.path.exists(layout_path):
         R.append(f"LAYOUT file not found: {layout_path}")
@@ -85,11 +87,13 @@ if layout_path:
             except json.JSONDecodeError:
                 R.append(f"LAYOUT unreadable line skipped: {line[:80]}")
         R.append(f"LAYOUT {len(rows)} frames with structural violations ({os.path.basename(layout_path)})")
-        for r in rows[:20]:
+        for i, r in enumerate(rows):
             f0 = int(r.get("frame", 0))
             c = (r.get("checks") or [{}])[0]
             objs = ",".join(c.get("objects") or [])
-            R.append(f"  f{f0} ({f0 / 30.0:.2f}s, sheet {f0 // 60 * 60}): {c.get('name', '?')} {objs} - {c.get('note') or c.get('actual', '')}")
+            layout_bad[f0] = c.get("name", "?")
+            if i < 20:
+                R.append(f"  f{f0} ({f0 / 30.0:.2f}s, sheet {f0 // 60 * 60}): {c.get('name', '?')} {objs} - {c.get('note') or c.get('actual', '')}")
 
 np.savez(os.path.join(out, "perframe.npz"), diff=diff, **stats)
 
@@ -101,6 +105,9 @@ for k in range(0, n, 60):
         x, y = (j % 10) * cw, (j // 10) * ch
         S.paste(Image.fromarray(F[k + j]).resize((cw, ch)), (x, y))
         d.rectangle([x, y, x + 34, y + 12], fill="black"); d.text((x + 2, y + 1), str(k + j), fill="yellow")
+        if (k + j) in layout_bad:
+            d.rectangle([x, y, x + cw - 1, y + ch - 1], outline="red", width=3)
+            d.text((x + 2, y + ch - 11), layout_bad[k + j][:14], fill="red")
     S.save(os.path.join(out, f"sheet_{k:04d}.jpg"), quality=85)
 open(os.path.join(out, "report.md"), "w", encoding="utf-8").write("\n".join(R) + "\n")
 print("\n".join(R))

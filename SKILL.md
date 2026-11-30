@@ -1,6 +1,6 @@
 ---
 name: cartoon-3d-short
-description: Make a ~55-70 s vertical cartoon story short in the "2D characters in a colourful 3D world" style (flat bean-head cartoon cards with ink outlines, painted 3D town/world with black ink lines, saturated sky, depth-of-field backgrounds, gliding cameras, voice narration, synthesized SFX + march-style music), rendered with three.js inside Remotion. Proven on "The Bridge That Fell for a Song" (2026-10-31). Use when the user asks for another video "like the bridge video", "like the soldiers/bridge short", "in that cartoon 3D style", a history/science story short with cartoon characters in 3D, or says "use the cartoon short skill".
+description: Make a ~55-70 s vertical cartoon story short in the "2D characters in a colourful 3D world" style (flat bean-head cartoon cards with ink outlines, painted 3D town/world with black ink lines, saturated sky, depth-of-field backgrounds, gliding cameras, voice narration, synthesized SFX + march-style music), rendered with three.js inside Remotion. Proven on "The Bridge That Fell for a Song" (2026-10-31). Use when the user asks for another video "like the bridge video", "like the soldiers/bridge short", "in that cartoon 3D style", a history/science story short with cartoon characters in 3D, or says "use the cartoon short skill". Also use when an existing short needs diagnosing — a hand covers a face, a character pops at a cut, a caption overlaps the head, a prop swells at the lens, or a frame looks wrong and you are about to guess from a still — because the checks here inspect the live three.js scene instead of the pixels.
 ---
 
 # Cartoon 3D story short (three.js + Remotion)
@@ -72,12 +72,17 @@ User rules that apply:
    - Set `BRIDGE_ENTRY=src/sandboxes/<n>/index.tsx` to render a sandbox copy.
    - Make side-by-sides against reference frames with `python scripts/sbs_sheet.py out.jpg --ours ... --ref ...`.
    - Send them to an Opus max verifier: 1-3 images, a ≤200-word verdict.
-10. **Final render.**
+10. **Structure checks (before the final render).** A still answers "does it look right", not "is it in the right place".
+    - **Node, <1 s:** project `stage()` placements through `camAt()` with `templates/debug/oracle.ts` + `invariants.ts` and sweep every frame. Assert inside-frame, caption band vs face, hand vs face, distance to lens. Working example: `templates/debug/example.test.ts`.
+    - **Runtime, seconds:** `node templates/debug/debug-client.mjs <url> --frame N` seeks the live Player, dumps ids, world boxes, screen rects and culling (`missing`), and saves a screenshot. Needs `player-entry.tsx` served.
+    - **Pixels last:** `bridge-stills.mjs` and `short_qa.py`, for colour, ink, shading and loudness only.
+    - When a frame is wrong, read `references/debugging.md` and report frame + object id + expected/actual before changing anything.
+11. **Final render.**
     - `npx remotion render src/index.ts <Comp> out/<name>/video.mp4 --codec h264 --crf 16 --scale 1.3333`
     - Mux with `-map 0:v:0 -map 1:a:0` (Remotion writes a silent audio track).
     - QA: `python scripts/short_qa.py final.mp4 out/<name>/qa shots.json` checks every frame for black, white, frozen and pop frames, plus loudness and sheets.
     - Fix anything it finds, then run a deep Opus audit.
-11. **Deliver.** SendUserFile the final mp4, update memory, write notes.
+12. **Deliver.** SendUserFile the final mp4, update memory, write notes.
 
 ## Final look values (bridge after 4 verifier rounds; all in `templates/bridge/`)
 Start every new short from `templates/bridge/` (copy to `src/videos/<name>/`): the look lives in these values, the
@@ -140,6 +145,22 @@ lighting 5-6, ink 6, textures 5-6, characters 7, depth 6-7, composition 6-7 (fro
 4. **Verify** with a fresh Opus max agent: side-by-side sheets (`python scripts/sbs_sheet.py out.jpg --ours a b --ref r1 r2`), score each area out of 10 (colour day / golden, lighting, ink, textures, characters, depth, composition) plus a numbered fix list with frame numbers. Map each fix to the file owner and resume that owner's agent with SendMessage (keeps its context). Bridge scores: round 1 5/3/4/5/4/7/4/6 → round 2 5/4/5/6/4/7/6/6 → round 3 see notes.
 5. Contracts between owners live in exported constants (e.g. `NOINK` layer from ink.ts, `dofAt`/`FOREGROUND` from story.ts, `LIGHTS`/`LOOK` from lights.ts). Changing a contract means telling every owner that reads it.
 
+## Fixing a frame that looks wrong
+Cheapest layer first; every row returns a number, not an opinion (details: `references/debugging.md`).
+
+| Symptom | Check | Tool |
+|---|---|---|
+| Hand/arm over the face, caption over the head | screen-space overlap | `disjoint` / `captionClearOfFace` |
+| Character, hand or prop cut by the frame edge | safe-zone projection | `insideFrame` |
+| Something huge and cut off near the camera | distance to the lens | `clearOfLens` |
+| Rail or rope through a chest | torso band vs screen segment | `railClearOfTorso` |
+| A character pops or vanishes at a cut | expected vs actual ids | `expectedVisible` over the runtime dump |
+| "Which mesh is that?" | pick + dump | `debug-client.mjs --frame N` |
+| Colour, ink, shading, loudness wrong | pixels | stills + `short_qa.py` |
+
+Overrides (`inputProps { debug: { enabled: true, paint: true, bbox: true } }`) separate cards that share a
+silhouette. They must restore on cleanup and leave the default render byte-identical.
+
 ## Gotchas
 - Kenney nature-kit materials are teal: recolour them by material name in build.ts.
 - Cameras end up inside houses: the sight-line culler in build.ts/world.ts removes anything blocking any camera ray.
@@ -164,3 +185,6 @@ lighting 5-6, ink 6, textures 5-6, characters 7, depth 6-7, composition 6-7 (fro
 - Golden rim light done as an offset outer copy turns every hat into a picture frame: inner rim only, head/torso only.
 - Balcony/railing rails at chest height through characters: put the lens ~2.5 m up so rails cross legs, not torsos.
 - Flat holds read as freezes in QA (frozen span ≥12 f): every hold needs a creeping push-in.
+- **A still hides geometry.** Occlusion, clipping, culling and anchor errors look fine in a JPEG. Before "fixing" a frame by eye, dump the object: id, world box, screen rect (`references/debugging.md`).
+- **Pool index is not identity.** Actors are recycled and placements are frustum-culled, so one index is a different character next frame; `Place.key` is a drawing key (expression/blink/light), not an id. Add `Place.id` once and name the mesh.
+- **`ThreeCanvas` never says "settled".** R3F keeps rendering on rAF, so a seek has no completion event; wait on `gl.info.render.frame` advancing, never on a timeout.

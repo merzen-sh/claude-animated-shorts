@@ -50,6 +50,18 @@ if (!checks.every((c) => c.ok)) console.error(formatEvidence(checks));
 **Sweep, don't spot-check.** A loop over all frames with `if (!insideFrame(...).ok) hits.push(f)` finds the
 one frame where a character clips the edge — something no still review reliably finds.
 
+One command does the whole film (entry: `src/layout-entry.ts`, copied from
+`templates/debug/layout-entry.example.ts`):
+
+```
+node templates/scripts/layout_report.mjs                  # all frames -> out/layout/layout.md + layout.jsonl
+node templates/scripts/layout_report.mjs --frames 0-300   # a range while iterating
+node templates/scripts/layout_report.mjs --no-fail        # report only, exit 0
+```
+
+`layout.jsonl` is one violation per line, ready to feed back into the render QA with
+`python scripts/short_qa.py final.mp4 out/qa shots.json --layout out/layout/layout.jsonl`.
+
 ## Layer 2 — Runtime bridge (`templates/debug/`)
 
 `inspect.ts` reads the real scene graph; `DebugBridge.tsx` publishes it; `debug-client.mjs` drives it.
@@ -60,7 +72,15 @@ templates/debug/debug-client.mjs   <- seek + dump + screenshot from the CLI
 templates/debug/inspect.ts         <- dumpWorld(), cardOf(), placeById()
 ```
 
-Run:
+One command (bundles the page, serves it with `public/`, dumps, screenshots, exits):
+
+```
+node templates/scripts/runtime-inspect.mjs --frame 1210 --out out/inspect
+node templates/scripts/runtime-inspect.mjs --frames 120,400,1210 --paint   # with the flat-paint overlay
+node templates/scripts/runtime-inspect.mjs --url http://localhost:5173 --frame 900  # existing page
+```
+
+Or drive the pieces by hand:
 
 ```
 npx vite templates/debug/player-entry.html      # or any static server
@@ -151,6 +171,7 @@ FAIL insideFrame @ frame 1210
   by layer or the dump will mix two shots.
 - **Seeking backwards leaks state.** Run the same frame along three paths (direct, backwards, across a cut)
   and compare dumps; a mismatch is pool/texture state that survived `update()`.
+- **Machine paths drift between scripts.** Chrome, the temp dir, the composition id and the project entry live once in `templates/scripts/config.mjs` (env overrides: `CHROME`, `REMOTION_TMP`, `COMPOSITION`, `SHORT_ROOT`). If a script cannot find Chrome or bundles into the wrong drive, fix it there, not in each script.
 - **Stills lie about occlusion and depth.** Two cards can look separated while their bounding boxes overlap
   in world space — and the reverse. Measure, then look.
 

@@ -12,7 +12,7 @@ Proven on **The Bridge That Fell for a Song**, a 67 s short about the 1831 Broug
 | `SKILL.md` | The skill: the full pipeline, every rule, every fix, and the final look values |
 | `templates/bridge/` | The full source of the bridge short: world, characters, ink, lens blur, grade, story/camera |
 | `templates/audio/` | The synthesized sound: SFX, march music, the mix with ducking and loudness |
-| `templates/scripts/` | Stills, side-by-side sheets, shot merge and frame-by-frame QA helpers |
+| `templates/scripts/` | Machine config (`config.mjs`), stills, layout sweep, runtime inspect, side-by-side sheets, shot merge and frame-by-frame QA |
 | `templates/debug/` | Runtime inspection: scene dump, debug overlays, Player page and a Playwright seek/dump client, plus Node-only layout checks |
 | `references/debugging.md` | Then staging/occlusion/invariant debugging playbook: Node oracle → runtime bridge → pixels |
 | `references/STYLE_BIBLE.md` | The script and visual formula measured from 20 reference shorts |
@@ -29,7 +29,9 @@ Proven on **The Bridge That Fell for a Song**, a 67 s short about the 1831 Broug
 Claude then follows `SKILL.md`: topic and facts, then script, then voice, then the shot plan in `story.ts`, then stills, then renders. Agents check your frames against the reports and the frames, and you get the final 2K render and sound mix.
 
 ## Notes
-- Set `REMOTION_TMP` to a folder on a big drive. Every Remotion bundle copies `public/` (~1.3 GB) into the temp folder.
+- Set `REMOTION_TMP` to a folder on a big drive. Every Remotion bundle copies `public/` (~1.3 GB) into the temp folder. `templates/scripts/config.mjs` reads it (plus `CHROME`, `COMPOSITION`, `SHORT_ROOT`) once per machine.
+- Before a render, sweep the whole film in Node: `node templates/scripts/layout_report.mjs` (needs `src/layout-entry.ts`, copied from `templates/debug/layout-entry.example.ts`) writes `out/layout/layout.md` + `layout.jsonl`. Add `--layout out/layout/layout.jsonl` to `short_qa.py` to cross-check it against the pixels.
+- For a runtime question ("which mesh is that, and where is it?"), `node templates/scripts/runtime-inspect.mjs --frame 1210` bundles the Player page, serves it, dumps the scene and screenshots it (needs `npm i -D playwright`).
 - Story, characters and voice should always be your own. Use the references for the look, not the content.
 
 ## License

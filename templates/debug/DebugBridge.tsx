@@ -5,7 +5,7 @@
 // With debug off it publishes nothing and returns null, so the production render is untouched.
 import React, { useEffect } from "react";
 import * as THREE from "three";
-import { useCurrentFrame } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "remotion";
 import { useThree } from "@react-three/fiber";
 import { WorldLike, dumpWorld } from "./inspect";
 
@@ -27,6 +27,8 @@ declare global {
     __short?: {
       frame: number;
       renders: number;
+      total: number;
+      fps: number;
       camera: THREE.PerspectiveCamera;
       scene: THREE.Scene;
       gl: THREE.WebGLRenderer;
@@ -47,6 +49,7 @@ const colourFor = (name: string) => {
 
 export const DebugBridge: React.FC<{ world: WorldLike; debug: DebugProps }> = ({ world, debug }) => {
   const f = useCurrentFrame();
+  const { durationInFrames, fps } = useVideoConfig();
   const { camera, scene, gl } = useThree();
 
   // 1. publish the live handle every frame (cheap: one object write)
@@ -55,6 +58,8 @@ export const DebugBridge: React.FC<{ world: WorldLike; debug: DebugProps }> = ({
     const cam = camera as THREE.PerspectiveCamera;
     window.__short = {
       frame: f,
+      total: durationInFrames,
+      fps,
       get renders() { return gl.info.render.frame; },
       camera: cam,
       scene,

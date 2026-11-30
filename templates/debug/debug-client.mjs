@@ -13,6 +13,7 @@
 // Needs: `playwright` in the project (npm i -D playwright). Chromium must be installed.
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 let chromium;
@@ -53,12 +54,75 @@ await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
 await page.waitForFunction(() => !!window.__short && !!window.__seek, null, { timeout: settleTimeout });
 
 if (outDir) fs.mkdirSync(outDir, { recursive: true });
-const results = [];
 
-for (const frame of frames) {
+const seek = async (frame) => {
   const before = await page.evaluate(() => window.__short.renders);
   await page.evaluate((f) => window.__seek(f), frame);
   await page.evaluate((b) => window.__short.settled(b), before);
+};
+
+// ---- determinism: the same frame reached by different seek paths must dump identically ----
+// Pool/texture state that survives update() shows up here, and nowhere else.
+if (args.includes("--determinism")) {
+  const total = await page.evaluate(() => window.__short.total ?? 0);
+  const clamp = (f) => Math.max(0, Math.min(total ? total - 1 : f, f));
+  const round = (v) => (typeof v === "number" ? Math.round(v * 1e4) / 1e4
+    : Array.isArray(v) ? v.map(round)
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, round(x)])) : v);
+  const canon = (d) => JSON.stringify({
+    shot: d.shot,
+    camera: round(d.camera),
+    objects: [...d.objects].sort((a, b) => a.id.localeCompare(b.id))
+      .map((o) => ({ id: o.id, visible: o.visible, world: round(o.world), box: round(o.box), screen: o.screen ? round(o.screen) : null, material: o.material })),
+    expected: [...d.expected].sort(), extra: [...d.extra].sort(), missing: [...d.missing].sort(),
+  });
+  const hash = (s) => createHash("sha1").update(s).digest("hex").slice(0, 12);
+
+  const report = [];
+  let failed = 0;
+  for (const frame of frames) {
+    const paths = [
+      ["direct", [frame]],
+      ["backward+60", [clamp(frame + 60), frame]],
+      ["from-start", [0, frame]],
+      ["from-mid", [Math.floor((total || 1) / 2), frame]],
+    ];
+    const seen = [];
+    for (const [name, pathFrames] of paths) {
+      for (const f of pathFrames) await seek(f);
+      const d = await page.evaluate(() => window.__short.dump());
+      seen.push({ name, hash: hash(canon(d)), dump: d });
+    }
+    const base = seen[0];
+    const different = seen.filter((s) => s.hash !== base.hash).map((s) => s.name);
+    const ok = different.length === 0;
+    if (!ok) {
+      failed++;
+      console.log(`FAIL determinism @ frame ${frame}: ${different.join(", ")} differ from direct`);
+      const baseIds = new Map(base.dump.objects.map((o) => [o.id, JSON.stringify(round(o))]));
+      for (const s of seen.slice(1)) {
+        const ids = s.dump.objects.map((o) => o.id).filter((id) => baseIds.get(id) !== JSON.stringify(round(s.dump.objects.find((o) => o.id === id))));
+        if (ids.length) console.log(`  ${s.name}: objects differ -> ${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ` (+${ids.length - 8})` : ""}`);
+      }
+      if (base.dump.missing.length) console.log(`  direct missing: ${base.dump.missing.join(", ")}`);
+    } else {
+      console.log(`ok determinism @ frame ${frame}  ${base.hash}`);
+    }
+    report.push({ frame, ok, hashes: Object.fromEntries(seen.map((s) => [s.name, s.hash])), different });
+  }
+
+  if (outDir) {
+    fs.writeFileSync(path.join(outDir, "determinism.json"), JSON.stringify(report, null, 2));
+    console.log(`wrote ${path.join(outDir, "determinism.json")}`);
+  }
+  await browser.close();
+  process.exit(failed ? 1 : 0);
+}
+
+const results = [];
+
+for (const frame of frames) {
+  await seek(frame);
 
   if (expression) {
     const value = await page.evaluate((src) => new Function(`return (${src})`)(), expression);

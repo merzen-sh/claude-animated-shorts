@@ -31,6 +31,7 @@ for (const name of ["frame", "frames", "out", "eval", "timeout"]) {
   const v = flag(name);
   if (v !== undefined) forward.push(`--${name}`, v);
 }
+if (has("determinism")) forward.push("--determinism");
 
 const existing = flag("url");
 if (existing) {

@@ -16,8 +16,9 @@ The style reference is a channel studied privately (`references/`: STYLE_BIBLE.m
 - Never say the channel's name in a voice-over or description.
 
 User rules that apply:
-- No captions or labels in the video.
-- English only.
+- Thai language only.
+- Include Thai captions using word-level alignment, synchronized with the spoken audio.
+- No other on-screen text or labels.
 - Voice: one steady tone.
 - Jokes are researched real facts.
 - Standard mix: music +3 dB, SFX -6 dB, voice unchanged.
@@ -25,6 +26,10 @@ User rules that apply:
 - Opus max verifies every check.
 - Save after every step.
 - "Just do it" once the script is approved.
+
+## Pre-production inputs
+
+If a separate pre-production package exists, read its `HOUSE-CONTRACT.md`, `03-production-bible.md` (project deltas), `06-shot-list.md` / `shots/`, `visual/`, `animatic/`, and `GAP-REGISTER.md` before building. Pre-production owns story, script/shot intent, project deltas, cue intent, and references; this skill owns the character template, visual style, audio synthesis/mix, render, and QA. If a pre-production doc restates this skill's template/audio system, treat it as a reference, not an override; ask for a project delta.
 
 ## Pipeline
 1. **Topic and facts.** Pick one surprising true story with a physical cause and effect (it should be visual), plus a simple everyday analogy that explains it.

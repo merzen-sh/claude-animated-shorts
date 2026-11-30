@@ -7,6 +7,13 @@ import json, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw
 
+# optional: --layout out/layout/layout.jsonl  (written by scripts/layout_report.mjs)
+layout_path = None
+if "--layout" in sys.argv:
+    i = sys.argv.index("--layout")
+    layout_path = sys.argv[i + 1]
+    del sys.argv[i:i + 2]
+
 vid, out = sys.argv[1], sys.argv[2]
 meta = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {}
 shots = meta.get("shots", [])
@@ -63,6 +70,27 @@ for s in shots or [{"id": 0, "a": 0, "b": n}]:
     a, b = s["a"], min(s["b"], n)
     if a >= b: continue
     R.append(f"  shot {s['id']:>2} f{a}-{b - 1}: " + " / ".join(f"{np.median(stats[k][a:b]):.3f}" for k in ("mean", "std", "p2", "p98", "sat")))
+# structural violations found before the render: map each frame to seconds and its contact sheet
+if layout_path:
+    if not os.path.exists(layout_path):
+        R.append(f"LAYOUT file not found: {layout_path}")
+    else:
+        rows = []
+        for line in open(layout_path, encoding="utf-8"):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                R.append(f"LAYOUT unreadable line skipped: {line[:80]}")
+        R.append(f"LAYOUT {len(rows)} frames with structural violations ({os.path.basename(layout_path)})")
+        for r in rows[:20]:
+            f0 = int(r.get("frame", 0))
+            c = (r.get("checks") or [{}])[0]
+            objs = ",".join(c.get("objects") or [])
+            R.append(f"  f{f0} ({f0 / 30.0:.2f}s, sheet {f0 // 60 * 60}): {c.get('name', '?')} {objs} - {c.get('note') or c.get('actual', '')}")
+
 np.savez(os.path.join(out, "perframe.npz"), diff=diff, **stats)
 
 # 2 s contact sheets, 10 x 6 frames of 108x192 each

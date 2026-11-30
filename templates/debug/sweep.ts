@@ -27,6 +27,21 @@ type Row = { frame: number; checks: Array<Omit<Check, "ok" | "frame">> };
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
+/** The checks for one frame. Shared by the sweep and by bisect.mjs. */
+export const checkFrame = (project: Project, f: number, aspect = 1080 / 1920, lensClearance = 2): Check[] => {
+  const data = project.frame(f);
+  if (!data) return [];
+  const a = data.aspect ?? aspect;
+  const checks: Check[] = [];
+  for (const p of data.places) {
+    const c: Card = cardOf(p);
+    checks.push(insideFrame(f, c, data.cam, a));
+    checks.push(clearOfLens(f, c, data.cam, lensClearance));
+  }
+  if (data.rules) checks.push(...data.rules);
+  return checks;
+};
+
 export const run = (project: Project, opts: SweepOptions): number => {
   const total = project.total ?? 1800;
   const fps = project.fps ?? 30;
@@ -41,19 +56,8 @@ export const run = (project: Project, opts: SweepOptions): number => {
   for (const f of frames) {
     const data = project.frame(f);
     if (!data) continue;
-    const { cam, places } = data;
-    const cards: Card[] = places.map((p) => {
-      if (!p.id) missingIds++;
-      else seen.add(p.id);
-      return cardOf(p);
-    });
-    const checks: Check[] = [];
-    for (const c of cards) {
-      checks.push(insideFrame(f, c, cam, aspect));
-      checks.push(clearOfLens(f, c, cam, minDist));
-    }
-    if (data.rules) checks.push(...data.rules);
-    const bad = checks.filter((c) => !c.ok);
+    for (const p of data.places) { if (!p.id) missingIds++; else seen.add(p.id); }
+    const bad = checkFrame(project, f, aspect, minDist).filter((c) => !c.ok);
     if (bad.length) rows.push({ frame: f, checks: bad.map(({ name, objects, expected, actual, note }) => ({ name, objects, expected, actual, note })) });
   }
 

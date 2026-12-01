@@ -93,8 +93,8 @@ node templates/scripts/runtime-inspect.mjs --url http://localhost:5173 --frame 9
 node templates/scripts/runtime-inspect.mjs --frame 1210 --software          # no usable GPU
 ```
 
-- **GPU first.** Software WebGL stalls on crowd-heavy shots: one 1080x1920 frame went from 2m13s (SwiftShader)
-  to 9s (GPU). `--software` forces the slow path.
+- **GPU first.** Software WebGL stalls on crowd-heavy shots. `--software` forces the slow path for machines
+  without a usable GPU.
 - **The page must stay 1080x1920.** The composition hardcodes `ThreeCanvas` at that size; a smaller Player
   composition crops the canvas instead of scaling it.
 - `--determinism` covers crossfades: both worlds register, and a dump is only accepted once every layer has

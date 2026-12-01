@@ -34,7 +34,7 @@ const outDir = flag("out", "");
 const expression = flag("eval", "");
 const settleTimeout = Number(flag("timeout", "60000"));
 
-// GPU first: software WebGL stalls on crowd-heavy shots (a 540x960 frame went from 2m13s to 9s).
+// GPU first: software WebGL stalls on crowd-heavy shots.
 // `--software` forces SwiftShader for machines without a usable GPU.
 const software = args.includes("--software");
 const launchArgs = software

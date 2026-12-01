@@ -39,7 +39,9 @@ export const loadProject = async (entryRel, outDir, tag = "run") => {
   const out = path.resolve(ROOT, outDir);
   fs.mkdirSync(out, { recursive: true });
 
-  const sweepSrc = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../debug/sweep.ts");
+  const localSweep = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../debug/sweep.ts");
+  const projectSweep = path.resolve(ROOT, "src/debug/sweep.ts");
+  const sweepSrc = process.env.SHORT_SWEEP || (fs.existsSync(projectSweep) ? projectSweep : localSweep);
   const requireFromProject = createRequire(path.join(ROOT, "package.json"));
   let esbuild;
   try { esbuild = requireFromProject("esbuild"); }
@@ -48,7 +50,7 @@ export const loadProject = async (entryRel, outDir, tag = "run") => {
   const gen = path.join(out, `.${tag}.ts`);
   const bundle = path.join(out, `.${tag}.mjs`);
   fs.writeFileSync(gen, [
-    `export { run, checkFrame } from ${JSON.stringify(sweepSrc)};`,
+    `export { run, checkFrame, frameGeometry } from ${JSON.stringify(sweepSrc)};`,
     `import * as project from ${JSON.stringify(entry)};`,
     `export default project;`,
     "",

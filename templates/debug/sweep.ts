@@ -7,12 +7,20 @@
 //   export const rules = (f, ctx) => Check[];      // optional, project-specific invariants
 import fs from "node:fs";
 import path from "node:path";
-import { Card, Cam } from "./oracle";
+import { Card, Cam, Rect, camBasis, cardRect } from "./oracle";
 import { Check, clearOfLens, insideFrame } from "./invariants";
 import { PlaceLike, cardOf } from "./inspect";
 
 export type FrameData = { cam: Cam; places: PlaceLike[]; aspect?: number; rules?: Check[] };
-export type Project = { fps?: number; total: number; frame: (f: number) => FrameData | null };
+export type Project = {
+  fps?: number;
+  total: number;
+  frame: (f: number) => FrameData | null;
+  /** ids that must stay fully inside the frame (the focal cast). Crowd/background may be clipped by design. */
+  subjects?: string[];
+  /** or a predicate, when ids are generated */
+  isSubject?: (p: PlaceLike) => boolean;
+};
 
 export type SweepOptions = {
   out: string;
@@ -27,16 +35,30 @@ type Row = { frame: number; checks: Array<Omit<Check, "ok" | "frame">> };
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
+/** Every placement's expected screen rect for one frame (ground truth for detection benchmarks). */
+export const frameGeometry = (project: Project, f: number, aspect = 1080 / 1920): Array<{ id: string; rect: Rect | null }> => {
+  const data = project.frame(f);
+  if (!data) return [];
+  const b = camBasis(data.cam);
+  return data.places.map((p) => { const c = cardOf(p); return { id: c.id ?? p.key, rect: cardRect(c, b, data.aspect ?? aspect) }; });
+};
+
 /** The checks for one frame. Shared by the sweep and by bisect.mjs. */
+/** true when the entry declared which placements are focal subjects. Without that, insideFrame is skipped:
+ *  a crowd member cut by the frame edge is normal framing, not a defect. */
+export const hasSubjects = (project: Project) => !!(project.subjects?.length || project.isSubject);
+
 export const checkFrame = (project: Project, f: number, aspect = 1080 / 1920, lensClearance = 2): Check[] => {
   const data = project.frame(f);
   if (!data) return [];
   const a = data.aspect ?? aspect;
+  const set = new Set(project.subjects ?? []);
+  const subject = project.isSubject ?? ((p: PlaceLike) => set.has(p.id ?? ""));
   const checks: Check[] = [];
   for (const p of data.places) {
     const c: Card = cardOf(p);
-    checks.push(insideFrame(f, c, data.cam, a));
     checks.push(clearOfLens(f, c, data.cam, lensClearance));
+    if (hasSubjects(project) && subject(p)) checks.push(insideFrame(f, c, data.cam, a));
   }
   if (data.rules) checks.push(...data.rules);
   return checks;
@@ -80,6 +102,7 @@ export const run = (project: Project, opts: SweepOptions): number => {
     "",
     `frames checked: ${frames.length} (${frames[0] ?? "-"}..${frames[frames.length - 1] ?? "-"}), aspect ${aspect.toFixed(4)}, lens clearance ${minDist} m`,
     `frames with a violation: ${rows.length}`,
+    hasSubjects(project) ? "" : "note: insideFrame skipped — the entry declares no subjects (clipping is normal for crowd/background).",
     missingIds ? `WARNING: ${missingIds} placements had no stable \`id\`; they fall back to the drawing key and cannot be grouped.` : "",
     "",
     "| rule | objects | frames | first | last | note |",
@@ -104,6 +127,7 @@ export const run = (project: Project, opts: SweepOptions): number => {
 
   console.log(`layout: ${frames.length} frames, ${rows.length} with violations -> ${path.relative(process.cwd(), report)}`);
   console.log(`  jsonl: ${path.relative(process.cwd(), jsonl)}`);
+  if (!hasSubjects(project)) console.log("  note: insideFrame skipped (no subjects declared in the entry)");
   if (missingIds) console.log(`  warn: ${missingIds} placements had no id (add Place.id in cast.ts)`);
   for (const g of sorted.slice(0, 8)) console.log(`  ${g.name} ${g.objects.join(",")} — ${g.frames.length} frames (first ${g.frames[0]})`);
 

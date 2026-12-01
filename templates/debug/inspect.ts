@@ -45,6 +45,8 @@ export type Dump = {
   extra: string[];
   /** asked for but culled away: the pop / missing-character signature */
   missing: string[];
+  /** crossfade renders two worlds; this lists every layer the bridge has mounted (ids only) */
+  layers?: Array<{ key: string; shot: number; objects: string[] }>;
 };
 
 const v3 = (v: THREE.Vector3): V3 => [v.x, v.y, v.z];
@@ -80,8 +82,20 @@ export const dumpWorld = (world: WorldLike, camera: THREE.PerspectiveCamera): Du
     });
     actual.push(id);
   }
-  // fx cards are anonymous by design; only cast placements are checked for the culling paradox
-  const expected = (world.lastStage?.places ?? []).map((p) => p.id).filter((id): id is string => !!id);
+  // fx cards are anonymous by design; only cast placements are checked for the culling paradox.
+  // "missing" means: the story placed it, it should be on screen, and it is NOT in the scene.
+  // A placement outside the frame was culled on purpose, so it is not a paradox.
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  const onScreen = (p: NonNullable<WorldLike["lastStage"]>["places"][number]) => {
+    const v = new THREE.Vector3(p.x, p.y + (p.scale ?? 1), p.z);
+    const d = v.clone().sub(camera.position);
+    if (d.dot(dir) <= 0) return false;
+    v.project(camera);
+    return v.x >= -0.05 && v.x <= 1.05 && v.y >= -0.05 && v.y <= 1.05;
+  };
+  const places = world.lastStage?.places ?? [];
+  const expected = places.map((p) => p.id).filter((id): id is string => !!id);
+  const missing = places.filter((p) => p.id && !actual.includes(p.id) && onScreen(p)).map((p) => p.id!);
   return {
     frame: world.lastFrame ?? -1,
     shot: world.lastShot ?? -1,
@@ -89,7 +103,7 @@ export const dumpWorld = (world: WorldLike, camera: THREE.PerspectiveCamera): Du
     objects,
     expected,
     extra: actual.filter((id) => !expected.includes(id)),
-    missing: expected.filter((id) => !actual.includes(id)),
+    missing,
   };
 };
 

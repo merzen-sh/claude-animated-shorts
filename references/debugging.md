@@ -50,6 +50,18 @@ if (!checks.every((c) => c.ok)) console.error(formatEvidence(checks));
 **Sweep, don't spot-check.** A loop over all frames with `if (!insideFrame(...).ok) hits.push(f)` finds the
 one frame where a character clips the edge — something no still review reliably finds.
 
+**Declare subjects before trusting `insideFrame`.** A crowd member cut by the frame edge is normal framing,
+not a defect. The sweep only checks containment for placements the entry marks as focal subjects:
+
+```ts
+export const subjects = ["einstein#0"];          // ids
+// or, when ids are generated:
+export const isSubject = (p) => p.id?.startsWith("hero");
+```
+
+With neither declared, `insideFrame` is skipped and the report says so. `clearOfLens` still runs for every
+placement, because nothing should swell at the lens.
+
 One command does the whole film (entry: `src/layout-entry.ts`, copied from
 `templates/debug/layout-entry.example.ts`):
 
@@ -78,7 +90,15 @@ One command (bundles the page, serves it with `public/`, dumps, screenshots, exi
 node templates/scripts/runtime-inspect.mjs --frame 1210 --out out/inspect
 node templates/scripts/runtime-inspect.mjs --frames 120,400,1210 --paint   # with the flat-paint overlay
 node templates/scripts/runtime-inspect.mjs --url http://localhost:5173 --frame 900  # existing page
+node templates/scripts/runtime-inspect.mjs --frame 1210 --software          # no usable GPU
 ```
+
+- **GPU first.** Software WebGL stalls on crowd-heavy shots: one 1080x1920 frame went from 2m13s (SwiftShader)
+  to 9s (GPU). `--software` forces the slow path.
+- **The page must stay 1080x1920.** The composition hardcodes `ThreeCanvas` at that size; a smaller Player
+  composition crops the canvas instead of scaling it.
+- `--determinism` covers crossfades: both worlds register, and a dump is only accepted once every layer has
+  posed the target frame.
 
 Or drive the pieces by hand:
 
@@ -190,6 +210,19 @@ node templates/scripts/bisect.mjs --good 100 --bad 1210 --rule insideFrame --obj
 This assumes the failure is monotone in that interval (that is what "it was fine at f100" means). It refuses
 to run when the good frame already fails, so a wrong premise is caught immediately. `--rule` and `--object`
 narrow the search to one invariant and one object; without them any failure counts.
+
+## Upgrading an existing composition
+
+`getInputProps()` throws inside `<Player>`. If the composition reads its switches only from `getInputProps()`,
+wrap it once:
+
+```ts
+const safeInput = <T,>(): T => { try { return getInputProps() as T; } catch { return {} as T; } };
+export const Short: React.FC<Props> = (props) => {
+  const input = { ...safeInput<Props>(), ...props };   // Player passes inputProps as React props
+  ...
+};
+```
 
 ## Traps
 

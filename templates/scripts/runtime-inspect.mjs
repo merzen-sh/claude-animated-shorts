@@ -23,7 +23,9 @@ const flag = (name, fallback) => {
 };
 const has = (name) => args.includes(`--${name}`);
 const here = path.dirname(new URL(import.meta.url).pathname);
-const client = path.resolve(here, "../debug/debug-client.mjs");
+const localClient = path.resolve(here, "../debug/debug-client.mjs");
+const projectClient = path.resolve(ROOT, "src/debug/debug-client.mjs");
+const client = process.env.SHORT_DEBUG_CLIENT || (fs.existsSync(projectClient) ? projectClient : localClient);
 
 // forward the flags debug-client understands
 const forward = [];
@@ -32,6 +34,7 @@ for (const name of ["frame", "frames", "out", "eval", "timeout"]) {
   if (v !== undefined) forward.push(`--${name}`, v);
 }
 if (has("determinism")) forward.push("--determinism");
+if (has("software")) forward.push("--software");
 
 const existing = flag("url");
 if (existing) {
@@ -67,9 +70,12 @@ if (existing) {
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
     if (p === "/") p = "/index.html";
-    const candidates = [path.join(dir, p), path.join(ROOT, "public", p)];
-    const file = candidates.find((c) => c.startsWith(dir) || c.startsWith(path.join(ROOT, "public")));
-    const hit = file && fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;
+    let hit = null;
+    for (const root of [dir, path.join(ROOT, "public")]) {
+      const f = path.join(root, p);
+      if (!f.startsWith(root)) continue;                 // no path traversal
+      if (fs.existsSync(f) && fs.statSync(f).isFile()) { hit = f; break; }
+    }
     if (!hit) { res.writeHead(404); res.end("not found"); return; }
     res.writeHead(200, { "content-type": types[path.extname(hit)] ?? "application/octet-stream" });
     fs.createReadStream(hit).pipe(res);

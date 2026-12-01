@@ -34,7 +34,12 @@ const outDir = flag("out", "");
 const expression = flag("eval", "");
 const settleTimeout = Number(flag("timeout", "60000"));
 
-const launchArgs = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+// GPU first: software WebGL stalls on crowd-heavy shots (a 540x960 frame went from 2m13s to 9s).
+// `--software` forces SwiftShader for machines without a usable GPU.
+const software = args.includes("--software");
+const launchArgs = software
+  ? ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+  : ["--use-gl=angle", "--use-angle=gl", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"];
 let browser;
 try {
   browser = await chromium.launch({ headless: true, args: launchArgs });
@@ -48,6 +53,8 @@ try {
 }
 const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
 page.on("console", (m) => { if (m.type() === "error") console.log("[page error]", m.text().slice(0, 300)); });
+page.on("response", (r) => { if (r.status() === 404) console.log("[404]", r.url()); });
+page.setDefaultTimeout(settleTimeout);
 page.on("pageerror", (e) => console.log("[page exception]", String(e).slice(0, 300)));
 
 await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
@@ -55,9 +62,21 @@ await page.waitForFunction(() => !!window.__short && !!window.__seek, null, { ti
 
 if (outDir) fs.mkdirSync(outDir, { recursive: true });
 
+// fail early with a clear message instead of a 30 s waitForFunction timeout
+const totalFrames = await page.evaluate(() => window.__short.total ?? 0);
+for (const f of frames) {
+  if (!Number.isFinite(f) || f < 0 || (totalFrames > 0 && f >= totalFrames)) {
+    console.error(`debug-client: frame ${f} is outside 0..${totalFrames - 1}`);
+    await browser.close();
+    process.exit(2);
+  }
+}
+
 const seek = async (frame) => {
   const before = await page.evaluate(() => window.__short.renders);
   await page.evaluate((f) => window.__seek(f), frame);
+  // __seek resolves once seekTo was issued; the Player still has to render the new frame
+  await page.waitForFunction((f) => window.__short.frame === f, frame, { timeout: 30000 });
   await page.evaluate((b) => window.__short.settled(b), before);
 };
 
@@ -75,6 +94,7 @@ if (args.includes("--determinism")) {
     objects: [...d.objects].sort((a, b) => a.id.localeCompare(b.id))
       .map((o) => ({ id: o.id, visible: o.visible, world: round(o.world), box: round(o.box), screen: o.screen ? round(o.screen) : null, material: o.material })),
     expected: [...d.expected].sort(), extra: [...d.extra].sort(), missing: [...d.missing].sort(),
+    layers: (d.layers ?? []).map((l) => ({ key: l.key, shot: l.shot, objects: [...l.objects].sort() })).sort((a, b) => a.key.localeCompare(b.key)),
   });
   const hash = (s) => createHash("sha1").update(s).digest("hex").slice(0, 12);
 
@@ -103,6 +123,16 @@ if (args.includes("--determinism")) {
       for (const s of seen.slice(1)) {
         const ids = s.dump.objects.map((o) => o.id).filter((id) => baseIds.get(id) !== JSON.stringify(round(s.dump.objects.find((o) => o.id === id))));
         if (ids.length) console.log(`  ${s.name}: objects differ -> ${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ` (+${ids.length - 8})` : ""}`);
+        for (const f of ["shot", "camera", "expected", "extra", "missing", "layers"]) {
+          if (JSON.stringify(round(base.dump[f])) !== JSON.stringify(round(s.dump[f]))) {
+            console.log(`  ${s.name}: ${f} differs`);
+            if (f === "layers") {
+              const k = (d) => (d.layers ?? []).map((l) => `${l.key}@${l.shot}:${l.objects.length}`).join(",");
+              console.log(`    direct: ${k(base.dump)}`);
+              console.log(`    ${s.name}: ${k(s.dump)}`);
+            }
+          }
+        }
       }
       if (base.dump.missing.length) console.log(`  direct missing: ${base.dump.missing.join(", ")}`);
     } else {
@@ -131,7 +161,22 @@ for (const frame of frames) {
 
   const dump = await page.evaluate(() => window.__short.dump());
   const shot = outDir ? path.join(outDir, `frame_${String(frame).padStart(4, "0")}.png`) : "";
-  if (shot) await page.screenshot({ path: shot });
+  if (shot) {
+    // ask for one render, then capture. Headless Chromium can stall on a static WebGL surface,
+    // so fall back to CDP and finally to a canvas readback.
+    await page.evaluate(() => new Promise((r) => {
+      window.__short.invalidate();
+      requestAnimationFrame(() => requestAnimationFrame(() => r(true)));
+    }));
+    try {
+      await page.screenshot({ path: shot, timeout: 20000 });
+    } catch {
+      console.log("[shot] playwright timed out; using CDP capture");
+      const cdp = await page.context().newCDPSession(page);
+      const { data } = await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: true });
+      fs.writeFileSync(shot, Buffer.from(data, "base64"));
+    }
+  }
 
   const summary = {
     frame: dump.frame,
@@ -141,6 +186,7 @@ for (const frame of frames) {
     missing: dump.missing,          // asked for, dropped by the culler: the pop signature
     extra: dump.extra,
     camera: dump.camera,
+    layers: (dump.layers ?? []).map((l) => `${l.key}@shot${l.shot}:${l.objects.length}`),
     screenshot: shot || null,
   };
   console.log(JSON.stringify(summary, null, 2));

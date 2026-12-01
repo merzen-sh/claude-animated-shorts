@@ -36,9 +36,15 @@ declare global {
       find: (id: string) => THREE.Object3D | undefined;
       /** waits for the next rendered frame after a seek (never call before seeking) */
       settled: (after: number) => Promise<number>;
+      /** request one render (the loop runs on demand while debug is enabled) */
+      invalidate: () => void;
     };
   }
 }
+
+type LayerDump = { key: string; shot: () => number; frame: () => number; dump: () => ReturnType<typeof dumpWorld> };
+/** every mounted world: a crossfade has two, and a dump that hides one of them is a lie */
+const LAYERS = new Map<string, LayerDump>();
 
 const palette = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#008080", "#9a6324", "#800000", "#808000", "#000075", "#e6beff", "#46f0f0"];
 const colourFor = (name: string) => {
@@ -47,14 +53,29 @@ const colourFor = (name: string) => {
   return palette[Math.abs(h) % palette.length];
 };
 
-export const DebugBridge: React.FC<{ world: WorldLike; debug: DebugProps }> = ({ world, debug }) => {
+export const DebugBridge: React.FC<{ world: WorldLike; debug: DebugProps; layerKey?: string; expectedLayers?: number }> = ({ world, debug, layerKey, expectedLayers }) => {
   const f = useCurrentFrame();
   const { durationInFrames, fps } = useVideoConfig();
   const { camera, scene, gl } = useThree();
+  const key = layerKey ?? "base";
+  const dump = () => dumpWorld(world, camera as THREE.PerspectiveCamera);
+  const invalidate = useThree((s) => s.invalidate);
+  const setFrameloop = useThree((s) => s.setFrameloop);
+
+  // While debugging, render on demand instead of 60 fps. A heavy shot (water crowd, crossfade) otherwise
+  // saturates a software WebGL context and the page stops answering.
+  useEffect(() => {
+    if (!debug.enabled) return;
+    setFrameloop("demand");
+    invalidate();
+    return () => setFrameloop("always");
+  }, [debug.enabled, setFrameloop, invalidate]);
+  useEffect(() => { if (debug.enabled) invalidate(); }, [f, debug.enabled, invalidate]);
 
   // 1. publish the live handle every frame (cheap: one object write)
   useEffect(() => {
-    if (!debug.enabled || debug.expose === false) return;
+    // one writer: the base layer owns window.__short; every layer still registers for the dump
+    if (!debug.enabled || debug.expose === false || key !== "base") return;
     const cam = camera as THREE.PerspectiveCamera;
     window.__short = {
       frame: f,
@@ -64,14 +85,36 @@ export const DebugBridge: React.FC<{ world: WorldLike; debug: DebugProps }> = ({
       camera: cam,
       scene,
       gl,
-      dump: () => dumpWorld(world, cam),
+      dump: () => ({
+        ...dump(),
+        layers: [...LAYERS.entries()].map(([k, l]) => ({ key: k, shot: l.shot(), objects: l.dump().objects.map((o) => o.id) })),
+      }),
       find: (id: string) => world.registry?.get(id),
+      invalidate,
       settled: (after: number) => new Promise<number>((resolve) => {
-        const tick = () => (gl.info.render.frame > after ? resolve(gl.info.render.frame) : requestAnimationFrame(tick));
+        invalidate();
+        const t0 = performance.now();
+        const target = f;
+        // a crossfade mounts a second world; wait until it exists and every layer has posed the target frame
+        const expected = expectedLayers ?? 1;
+        const posed = () => LAYERS.size >= expected && [...LAYERS.values()].every((l) => l.frame() === target);
+        const done = () => requestAnimationFrame(() => requestAnimationFrame(() => resolve(gl.info.render.frame)));
+        const tick = () => {
+          if (performance.now() - t0 > 4000) resolve(gl.info.render.frame);
+          else if (gl.info.render.frame > after && posed()) done();
+          else requestAnimationFrame(tick);
+        };
         tick();
       }),
     };
   });
+
+  // 1b. register this world so a crossfade reports both layers
+  useEffect(() => {
+    if (!debug.enabled) return;
+    LAYERS.set(key, { key, shot: () => world.lastShot ?? -1, frame: () => world.lastFrame ?? -1, dump });
+    return () => { LAYERS.delete(key); };
+  }, [debug.enabled, key, world]);
 
   // 2. flat paint / wireframe, restored on cleanup
   useEffect(() => {

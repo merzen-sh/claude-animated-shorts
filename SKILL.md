@@ -11,20 +11,14 @@ Proven example: **The Bridge That Fell for a Song**. It is an original 67 s shor
 - Style research: `references/`.
 
 The style reference is a channel studied privately (`references/`: STYLE_BIBLE.md, reports/*.md, frames/).
-- Those videos are private study material. Never upload, publish or send them.
-- Never copy their scripts, characters or shots. Story, characters and voice are always OUR OWN.
-- Never say the channel's name in a voice-over or description.
 
 User rules that apply:
-- No captions or labels in the video.
-- English only.
-- Voice: one steady tone.
+- Thai only.
 - Jokes are researched real facts.
 - Standard mix: music +3 dB, SFX -6 dB, voice unchanged.
 - Final export 2K vertical: 1440x2560, `--scale 1.3333`.
 - Opus max verifies every check.
 - Save after every step.
-- "Just do it" once the script is approved.
 
 ## Pipeline
 1. **Topic and facts.** Pick one surprising true story with a physical cause and effect (it should be visual), plus a simple everyday analogy that explains it.
@@ -39,10 +33,42 @@ User rules that apply:
    - **Consequence:** the rule it created.
    - **Callback twist:** the ending.
    - Never describe on screen what the viewer already sees.
-3. **Voice.** Record or generate `voice.wav`, then make its word timings `words.json` (any speech-to-text with word times).
-   - Put them in the project folder, e.g. `~/bridge-short/voice/`.
-   - Hand-fix the word timings. Everything is timed to words.json.
-4. **Shot plan** in `story.ts`: copy `templates/bridge/` (the final bridge source, same as `src/videos/bridge/` of your Remotion project) to `src/videos/<name>/`, register a new composition next to `BridgeShort` in `src/Root.tsx`, and rename it.
+3. **Voice (Hand-off Gate — Stop Here).** Generate only the two raw scripts:
+   - `voice/script.txt` — Full narration, **one line per spoken block**. Separate blocks with a blank line to indicate pauses.
+   - `voice/captions.txt` — Same content and **exact line count**, using `/` to separate caption cards (`phrase one / phrase two`).
+   **Report and stop.** Do not create `story.ts`, plan shots/cameras, generate SFX/music, or render anything until the user returns these four files, generated from both texts in one external Colab pass:
+   - `vo_clone.wav` — Cloned narration audio.
+   - `lines.json` — Block start/end timestamps.
+   - `words.json` — Word start/end timestamps.
+   - `captions.json` — Caption card data.
+   **Single Source of Truth:**
+   - All cuts, camera keys, captions, lip-sync windows, and sound events must derive from `lines.json` / `words.json`.
+   - Never hardcode literal timestamps in code.
+   **SCRIPT is for the voice; CAPTIONS are for the eye.**
+   - `script.txt`: Spell out numbers, units, and foreign names in Thai for accurate TTS pronunciation (e.g. `ปีสองพันเก้า`, `เจ็ดสิบสองกิโล`).
+   - `captions.txt`: Use standard display formats (e.g. `ปี 2009`, `72 กิโล`).
+   - Preserve the same meaning and line count across both files; timing is shared.
+4. **Shot Plan (Document First, Then Code).**
+   - Copy `templates/PLAN_example.md` to `<project>/PLAN.md` and complete it **before touching code**.
+   - Define one block per shot, including:
+     - **Frames** and voice line + word.
+     - **Intent:** What the frame must prove.
+     - On-screen action.
+     - Camera: `pos → look`, FOV, movement in frames, and roll.
+     - Lens: `cInf` and focus point.
+     - Cast action and expression per word.
+     - FX and sound cues with their exact landing frames.
+   - **Timing & Framing:**
+     - Shot boundaries derive from `lines.json`.
+     - No static holds ≥ 4 frames.
+     - Wide: `cInf 4–7`.
+     - Medium: `cInf 8–10`.
+     - Close-up: `cInf 12–16`.
+
+   **Then encode the plan:**
+   - Copy `templates/bridge/` to `src/videos/<name>/`.
+   - Register the composition next to `BridgeShort` in `src/Root.tsx`.
+   - Rename the composition accordingly.
    - `SHOTS`: id, a/b frames, light day/golden, crowd mode, `tau` story time.
    - `XFADE`: crossfades at place/time changes.
    - `FLASH_AT`: a white flash after the hook.
@@ -61,9 +87,23 @@ User rules that apply:
    - `toon.ts`: the Canvas2D `Pen` drawing API, 600x1000 design canvas, soles at y = 975, bean heads, stick limbs, plum variable-width outline, face library.
    - `cast.ts`: camera-facing billboards, crowds, effect cards, blinks, walk cycles. All billboards go on the `NOINK` layer.
    - `cardshade.ts`: cards lit by the scene light, no emissive.
+   - **Lip-sync** (`templates/talk/` + `scripts/lipsync.py`):
+     - Animate the on-screen speaker's mouth using word-level timestamps.
+     - Use **5 deliberately non-phonetic mouth shapes**, cycling every **~0.085s**.
+     - Keep the mouth open through the middle of each word and closed at word boundaries.
+     - Only the active speaker mouths; all other characters retain their expression faces.
+   - **Idle Life:** Prevent static backgrounds:
+     - Randomize facial expressions every **1.3–1.5s** using seeded, staggered timing and the full face library.
+     - Add body sway (**2–3°**), head tilt (**3–4°**), and blinking.
+     - Perform a one-arm gesture (point / hips / scratch / cheer / pick) or wave every **~2.3s**.
+     - Scripted beats: hold the same expression for 2 beats, then switch to a funny expression on the 3rd.
 7. **Post** (`Bridge.tsx` + `ink.ts` + `lensblur.ts` + `grade.ts`).
-   - Composer order: ink → lens pre → lens main → bloom → NEUTRAL tone map → grade (MSAA 4).
-   - Every pixel parameter scales with output height / 1920.
+   - **Composer order:** ink → lens pre → lens main → [SSAO] → bloom → NEUTRAL tone mapping → grade (MSAA 4).
+   - **Resolution scaling:** Scale all pixel parameters by `outputHeight / 1920`.
+   - **DOF:** Always enabled in every shot (`cInf > 0`). Use Wide: 4–7, MS: 8–10, CU: 12–16 (at 1080). Focus on the eyes or hero prop.
+   - **Bloom:** Global — threshold 0.85, intensity 0.7, radius 0.65, 6 mips. Must capture sky, lamps, and sun.
+   - **Vignette:** Apply inside grade — `k ≥ 0.16` (day), `k ≥ 0.18` (golden).
+   - **Contact shadows:** SSAO is optional, but every prop touching the ground must have a baked contact shadow pool.
 8. **Sound** (`~/bridge-short/audio/`: timeline.py, sfx_gen.py, sfx.py, music.py, instruments.py, dsp.py, mix.py).
    - Event table → synthesized SFX plus an original score ducked under the voice.
    - Output: mix.wav (48 kHz, exact length), stems and cues.md.
@@ -164,3 +204,27 @@ lighting 5-6, ink 6, textures 5-6, characters 7, depth 6-7, composition 6-7 (fro
 - Golden rim light done as an offset outer copy turns every hat into a picture frame: inner rim only, head/torso only.
 - Balcony/railing rails at chest height through characters: put the lens ~2.5 m up so rails cross legs, not torsos.
 - Flat holds read as freezes in QA (frozen span ≥12 f): every hold needs a creeping push-in.
+
+## The Project Structure
+```text
+<project>/
+├── PLAN.md
+├── SCRIPT.md
+├── package.json
+├── tsconfig.json
+├── remotion.config.ts
+├── public/
+├── audio/
+├── scripts/
+├── voice/
+│   ├── script.txt
+│   ├── captions.txt
+│   ├── vo_clone.wav
+│   ├── lines.json
+│   ├── words.json
+│   └── captions.json
+├── src/
+│   └── videos/
+│       └── <name>/
+└── out/
+```
